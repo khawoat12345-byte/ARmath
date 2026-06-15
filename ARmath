@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AR Math Enterprise System Pro</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        :root {
+            --neon-green: #00FF88;
+            --neon-blue: #00F0FF;
+            --neon-purple: #D300FF;
+            --neon-pink: #FF007F;
+            --dark-space: #0a0a12;
+        }
+        body {
+            margin: 0; padding: 0;
+            background-color: var(--dark-space);
+            font-family: 'Segoe UI', 'Prompt', system-ui, sans-serif;
+            overflow: hidden;
+            display: flex; justify-content: center; align-items: center;
+            height: 100vh;
+        }
+        #game-container {
+            position: relative;
+            width: 1280px; height: 720px;
+            box-shadow: 0 0 60px rgba(0, 240, 255, 0.25);
+            border-radius: 24px;
+            overflow: hidden;
+            background-color: #000;
+            border: 2px solid rgba(255, 255, 255, 0.1);
+        }
+        #webcam { display: none; }
+        #gameCanvas { width: 100%; height: 100%; }
+        
+        /* Glassmorphism UI Panels */
+        .overlay-screen {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(8, 8, 16, 0.94);
+            display: flex; flex-direction: column;
+            justify-content: center; align-items: center;
+            color: white; z-index: 10; text-align: center;
+        }
+        .glass-box {
+            background: rgba(255, 255, 255, 0.03);
+            padding: 45px 60px; border-radius: 24px;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(16px);
+            max-width: 850px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+        }
+        .btn-rack {
+            display: flex; gap: 18px; justify-content: center; margin: 20px 0;
+        }
+        .ctrl-btn {
+            padding: 14px 28px; font-size: 18px; font-weight: bold;
+            color: white; border: none; border-radius: 14px;
+            cursor: pointer; transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 4px 15px rgba(0,0,0,0.4);
+        }
+        .btn-g1 { background: linear-gradient(135deg, #00FF88, #00A355); color: #051a0e; }
+        .btn-g2 { background: linear-gradient(135deg, #00F0FF, #007799); }
+        .btn-g3 { background: linear-gradient(135deg, #FF007F, #99004C); }
+        .btn-cfg { background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); }
+        .btn-cfg.active { background: var(--neon-blue); color: #000; font-weight: 900; box-shadow: 0 0 15px var(--neon-blue); }
+        .ctrl-btn:hover { transform: translateY(-4px); box-shadow: 0 10px 25px rgba(255,255,255,0.15); }
+        
+        .score-board {
+            width: 100%; max-width: 450px; margin: 20px auto;
+            border-collapse: collapse; background: rgba(0,0,0,0.4);
+            border-radius: 12px; overflow: hidden; font-size: 16px;
+        }
+        .score-board th, .score-board td { padding: 12px 20px; text-align: left; }
+        .score-board th { background: rgba(255,255,255,0.08); color: var(--neon-blue); }
+        .score-board td { border-bottom: 1px solid rgba(255,255,255,0.03); }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <video id="webcam" autoplay playsinline></video>
+        <canvas id="gameCanvas" width="1280" height="720"></canvas>
+
+        <div id="panel-main" class="overlay-screen">
+            <div class="glass-box">
+                <h1 style="font-size: 50px; margin: 0 0 10px 0; background: linear-gradient(to right, #00F0FF, #00FF88); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-weight: 900;">
+                    AR MATH MEGA SYSTEM v4.0
+                </h1>
+                <p style="font-size: 16px; color: #8a8ab0; margin-bottom: 25px;">ระบบนวัตกรรมสื่อการสอนคณิตศาสตร์อัจฉริยะ (+ - × ÷) ควบคุมด้วยเทคโนโลยีตรวจจับฝ่ามือไร้สัมผัส</p>
+                
+                <div style="margin-bottom: 20px;">
+                    <span style="font-size: 16px; color: #fff; margin-right: 15px; font-weight: bold;">⏱️ ตั้งเวลาปฏิบัติการ:</span>
+                    <button class="ctrl-btn btn-cfg active" id="t-60" onclick="setTimeConfig(60)">60 วินาที</button>
+                    <button class="ctrl-btn btn-cfg" id="t-90" onclick="setTimeConfig(90)">90 วินาที</button>
+                    <button class="ctrl-btn btn-cfg" id="t-0" onclick="setTimeConfig(0)">ไร้ขีดจำกัด (Infinite)</button>
+                </div>
+
+                <table class="score-board">
+                    <thead><tr><th>โหมดความยาก</th><th>สถิติคะแนนสูงสุดในเครื่อง</th></tr></thead>
+                    <tbody id="board-rows"></tbody>
+                </table>
+
+                <h3 style="margin-top: 25px; color: #fff;">เลือกระดับชั้นเรียนเพื่อเปิดระบบคำนวณ:</h3>
+                <div class="btn-rack">
+                    <button class="ctrl-btn btn-g1" onclick="bootstrapSystem('easy')">ระดับง่าย (ป.1 - ป.2)</button>
+                    <button class="ctrl-btn btn-g2" onclick="bootstrapSystem('medium')">ระดับกลาง (ป.3 - ป.4)</button>
+                    <button class="ctrl-btn btn-g3" onclick="bootstrapSystem('hard')">ระดับท้าทาย (ป.5 - ป.6)</button>
+                </div>
+                
+                <div id="spinner-text" style="display: none; font-size: 18px; color: #FFEA00; margin-top: 20px; font-weight: bold; letter-spacing: 1px;">
+                    ⚡ กำลังเปิดการเชื่อมต่อกล้องเว็บแคมและโหลดโมเดล AI...
+                </div>
+            </div>
+        </div>
+
+        <div id="panel-over" class="overlay-screen" style="display: none;">
+            <div class="glass-box" style="width: 460px;">
+                <h1 style="font-size: 44px; color: var(--neon-pink); margin: 0; font-weight: 800; letter-spacing: -1px;">เสร็จสิ้นภารกิจ!</h1>
+                <p id="summary-mode" style="font-size: 18px; color: #aaa; margin: 10px 0;"></p>
+                <div style="font-size: 34px; font-weight: bold; margin: 25px 0; color: #fff;">
+                    คะแนนรวม: <span id="summary-score" style="color: var(--neon-green); text-shadow: 0 0 15px rgba(0,255,136,0.4);">0</span> แต้ม
+                </div>
+                <div id="badge-new-record" style="color: #FFEA00; font-weight: bold; font-size: 20px; display: none; margin-bottom: 20px; animation: pulse 1s infinite;">
+                    🏆 ยินดีด้วย! ทำลายสถิติสูงสุดใหม่ 🏆
+                </div>
+                <button class="ctrl-btn btn-g2" style="width: 100%; border-radius: 12px; font-size: 20px;" onclick="shutdownToMenu()">กลับหน้าเมนูหลัก</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ระบบสร้างคลื่นเสียงสังเคราะห์ (Web Audio API Synthesizer)
+        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        function emitSound(frequency, type, length) {
+            try {
+                const osc = audioContext.createOscillator();
+                const vol = audioContext.createGain();
+                osc.type = type; osc.frequency.value = frequency;
+                vol.gain.setValueAtTime(0.18, audioContext.currentTime);
+                vol.gain.exponentialRampToValueAtTime(0.00001, audioContext.currentTime + length);
+                osc.connect(vol); vol.connect(audioContext.destination);
+                osc.start(); osc.stop(audioContext.currentTime + length);
+            } catch(err) { console.log('Audio Context suspended action'); }
+        }
+        const audioFX = {
+            pingCorrect: () => { emitSound(587.33, 'sine', 0.08); setTimeout(() => emitSound(880, 'sine', 0.15), 60); },
+            pingWrong: () => { emitSound(150, 'sawtooth', 0.25); },
+            pingTick: () => { emitSound(1000, 'sine', 0.02); },
+            pingEnd: () => { emitSound(440, 'triangle', 0.15); setTimeout(() => emitSound(349.23, 'triangle', 0.15), 120); setTimeout(() => emitSound(261.63, 'triangle', 0.4), 240); }
+        };
+
+        // ตัวแปรสเตตัสคอนโทรลเลอร์
+        const videoNode = document.getElementById('webcam');
+        const canvasNode = document.getElementById('gameCanvas');
+        const ctx2d = canvasNode.getContext('2d');
+        const panelMain = document.getElementById('panel-main');
+        const panelOver = document.getElementById('panel-over');
+        const spinner = document.getElementById('spinner-text');
+
+        let runtimeState = 'MENU'; 
+        let difficultyMode = 'easy';
+        let allowedDuration = 60; // ค่าเริ่มต้น 60 วินาที
+        let sessionScore = 0;
+        let clockSeconds = 60;
+        let clockTimerId = null;
+        let aiCoreReady = false;
+
+        let activeQuiz = { text: "", solution: 0 };
+        let quizSlots = [0, 0];
+        let notificationText = ""; let notificationColor = "#fff"; let notificationTimer = 0;
+
+        let leftHoverTicks = 0; let rightHoverTicks = 0;
+        const lockTriggerWindow = 45; // ค้างไว้ 1.5 วินาที
+
+        // ระบบระเบิดอนุภาค (Particle Sparks System)
+        let sparkContainer = [];
+        function deploySparks(originX, originY) {
+            for (let i = 0; i < 30; i++) {
+                sparkContainer.push({
+                    x: originX, y: originY,
+                    mx: (Math.random() - 0.5) * 12,
+                    my: (Math.random() - 0.5) * 12,
+                    size: Math.random() * 6 + 2,
+                    life: 1.0,
+                    hue: Math.random() * 40 + 120 // สุ่มสีในโทนเขียวนีออน
+                });
+            }
+        }
+
+        // ขนาดและตำแหน่งของโซนยิงฟิสิกส์ (AR Hitboxes)
+        const elementSize = { w: 290, h: 140 };
+        const leftTargetBox = { x: 100, y: 360, w: elementSize.w, h: elementSize.h };
+        const rightTargetBox = { x: 1280 - 100 - elementSize.w, y: 360, w: elementSize.w, h: elementSize.h };
+
+        // โหลดและบันทึกข้อมูลสถิติลงหน่วยความจำเบราว์เซอร์ (LocalStorage Engine)
+        function refreshLeaderboard() {
+            const vault = JSON.parse(localStorage.getItem('ar_mega_math_vault')) || { easy: 0, medium: 0, hard: 0 };
+            document.getElementById('board-rows').innerHTML = `
+                <tr><td>🟢 ระดับง่าย (ป.1 - ป.2)</td><td><b>${vault.easy}</b> แต้ม</td></tr>
+                <tr><td>🔵 ระดับกลาง (ป.3 - ป.4)</td><td><b>${vault.medium}</b> แต้ม</td></tr>
+                <tr><td>🔴 ระดับท้าทาย (ป.5 - ป.6)</td><td><b>${vault.hard}</b> แต้ม</td></tr>
+            `;
+        }
+        refreshLeaderboard();
+
+        function setTimeConfig(seconds) {
+            allowedDuration = seconds;
+            document.querySelectorAll('.btn-cfg').forEach(b => b.classList.remove('active'));
+            document.getElementById(`t-${seconds}`).classList.add('active');
+        }
+
+        // คลังปัญญาประดิษฐ์สุ่มโจทย์ตามระดับอายุผู้เรียนคณิตศาสตร์ (+ - × ÷)
+        function computeNewQuestion() {
+            let val1, val2, answer, expression;
+            const operators = ['+', '-', '*', '/'];
+            // สุ่มเลือกเครื่องหมายตามระดับความยาก
+            let op = '+';
+            if (difficultyMode === 'easy') op = Math.random() > 0.5 ? '+' : '-';
+            else if (difficultyMode === 'medium') op = operators[Math.floor(Math.random() * 3)]; // +, -, *
+            else op = operators[Math.floor(Math.random() * 4)]; // มีครบทั้งบวก ลบ คูณ หาร
+
+            if (difficultyMode === 'easy') {
+                if (op === '+') {
+                    val1 = Math.floor(Math.random() * 12) + 1; val2 = Math.floor(Math.random() * 8) + 1;
+                    answer = val1 + val2; expression = `${val1} + ${val2} = ?`;
+                } else {
+                    val1 = Math.floor(Math.random() * 15) + 5; val2 = Math.floor(Math.random() * val1);
+                    answer = val1 - val2; expression = `${val1} - ${val2} = ?`;
+                }
+            } else if (difficultyMode === 'medium') {
+                if (op === '+') {
+                    val1 = Math.floor(Math.random() * 60) + 10; val2 = Math.floor(Math.random() * 40) + 10;
+                    answer = val1 + val2; expression = `${val1} + ${val2} = ?`;
+                } else if (op === '-') {
+                    val1 = Math.floor(Math.random() * 90) + 10; val2 = Math.floor(Math.random() * (val1 - 5)) + 1;
+                    answer = val1 - val2; expression = `${val1} - ${val2} = ?`;
+                } else { // คูณ
+                    val1 = Math.floor(Math.random() * 11) + 2; val2 = Math.floor(Math.random() * 9) + 2;
+                    answer = val1 * val2; expression = `${val1} × ${val2} = ?`;
+                }
+            } else { // ระดับท้าทาย (Hard)
+                if (op === '+') {
+                    val1 = Math.floor(Math.random() * 400) + 50; val2 = Math.floor(Math.random() * 300) + 50;
+                    answer = val1 + val2; expression = `${val1} + ${val2} = ?`;
+                } else if (op === '-') {
+                    val1 = Math.floor(Math.random() * 800) + 100; val2 = Math.floor(Math.random() * (val1 - 20)) + 5;
+                    answer = val1 - val2; expression = `${val1} - ${val2} = ?`;
+                } else if (op === '*') {
+                    val1 = Math.floor(Math.random() * 25) + 3; val2 = Math.floor(Math.random() * 15) + 3;
+                    answer = val1 * val2; expression = `${val1} × ${val2} = ?`;
+                } else { // หาร (คำนวณย้อนกลับเพื่อให้เลขลงตัวเสมอ ไม่เป็นทศนิยม)
+                    let divisor = Math.floor(Math.random() * 11) + 2; // ตัวหาร 2-12
+                    let quotient = Math.floor(Math.random() * 15) + 2; // ผลลัพธ์ 2-16
+                    let dividend = divisor * quotient;
+                    answer = quotient; expression = `${dividend} ÷ ${divisor} = ?`;
+                }
+            }
+
+            activeQuiz = { text: expression, solution: answer };
+            
+            // สร้างคำตอบหลอกที่มีความใกล้เคียง ป้องกันเด็กเดาจากหลักหน่วย
+            let variance = Math.floor(Math.random() * 4) + 1;
+            let fakeAnswer = answer + (Math.random() > 0.5 ? variance : -variance);
+            if (fakeAnswer === answer || fakeAnswer < 0) fakeAnswer = answer + 4;
+
+            if (Math.random() > 0.5) { quizSlots = [answer, fakeAnswer]; } 
+            else { quizSlots = [fakeAnswer, answer]; }
+
+            leftHoverTicks = 0; rightHoverTicks = 0;
+        }
+
+        function verifyOverlap(px, py, hitbox) {
+            return px >= hitbox.x && px <= hitbox.x + hitbox.w && py >= hitbox.y && py <= hitbox.y + hitbox.h;
+        }
+
+        function executeDecision(selectedVal, handX, handY) {
+            if (selectedVal === activeQuiz.solution) {
+                sessionScore += 10; notificationText = "CORRECT! ยอดเยี่ยมมาก 🎉"; notificationColor = "#00FF88";
+                audioFX.pingCorrect(); deploySparks(handX, handY);
+            } else {
+                if (sessionScore > 0) sessionScore -= 5;
+                notificationText = "INCORRECT! คิดใหม่อีกทีนะ 💡"; notificationColor = "#FF007F";
+                audioFX.pingWrong();
+            }
+            notificationTimer = 35;
+            computeNewQuestion();
+        }
+
+        // ระบบลูปเรนเดอร์ภาพสดและวาดกราฟิกแอนิเมชันสะท้อนเงา (Graphics Render Pipeline)
+        function processVideoFrame(results) {
+            if (runtimeState !== 'PLAYING') return;
+
+            // เคลียร์แคนวาสและวาดวิดีโอสดในโหมดกระจกเงา (Mirror Tracking Mode)
+            ctx2d.save();
+            ctx2d.clearRect(0, 0, canvasNode.width, canvasNode.height);
+            ctx2d.translate(canvasNode.width, 0); ctx2d.scale(-1, 1);
+            ctx2d.drawImage(results.image, 0, 0, canvasNode.width, canvasNode.height);
+            ctx2d.restore();
+
+            // วาด Head-up Display (HUD) แผงควบคุมสถิติด้านบน
+            ctx2d.fillStyle = "rgba(6, 6, 12, 0.85)"; ctx2d.fillRect(0, 0, 1280, 95);
+            ctx2d.fillStyle = "#fff"; ctx2d.font = "bold 26px Segoe UI, Prompt"; ctx2d.textAlign = "left";
+            ctx2d.fillText(`SCORE: ${sessionScore}`, 40, 55);
+
+            // คำนวณจัดการเรื่องเวลาในหน้าจอ
+            ctx2d.textAlign = "right";
+            if (allowedDuration === 0) {
+                ctx2d.fillStyle = "#00F0FF"; ctx2d.fillText("TIME: โหมดไร้ขีดจำกัด (Infinite) ∞", 1240, 55);
+            } else {
+                ctx2d.fillStyle = clockSeconds <= 10 ? "#FF007F" : "#FFEA00";
+                ctx2d.fillText(`TIME: ${clockSeconds} SEC`, 1240, 55);
+                // เส้นไลเนอร์บอกเวลาวิ่งด้านล่างแถบ HUD
+                ctx2d.fillStyle = clockSeconds <= 10 ? "#FF007F" : "#00F0FF";
+                ctx2d.fillRect(0, 91, (clockSeconds / allowedDuration) * 1280, 4);
+            }
+
+            // วาดป้ายบิลบอร์ดแสดงโจทย์คำถามยักษ์ตรงกลางจอ
+            ctx2d.fillStyle = "rgba(255, 255, 255, 0.96)";
+            ctx2d.beginPath(); ctx2d.roundRect(420, 125, 440, 100, 20); ctx2d.fill();
+            ctx2d.fillStyle = "#0a0a12"; ctx2d.font = "bold 44px Segoe UI, Prompt"; ctx2d.textAlign = "center";
+            ctx2d.fillText(activeQuiz.text, 1280 / 2, 190);
+
+            // วาดข้อความแจ้งเตือนคำชม/คำเตือน
+            if (notificationTimer > 0) {
+                ctx2d.fillStyle = notificationColor; ctx2d.font = "bold 36px Segoe UI, Prompt";
+                ctx2d.fillText(notificationText, 1280 / 2, 280); notificationTimer--;
+            }
+
+            // อัปเดตระเบิดอนุภาคเอฟเฟกต์ (Particle Physics Update)
+            for (let i = sparkContainer.length - 1; i >= 0; i--) {
+                let s = sparkContainer[i];
+                s.x += s.mx; s.y += s.my; s.life -= 0.035;
+                if (s.life <= 0) { sparkContainer.splice(i, 1); continue; }
+                ctx2d.save(); ctx2d.globalAlpha = s.life; ctx2d.fillStyle = `hsl(${s.hue}, 100%, 60%)`;
+                ctx2d.beginPath(); ctx2d.arc(s.x, s.y, s.size, 0, Math.PI*2); ctx2d.fill(); ctx2d.restore();
+            }
+
+            // วาดกล่องตัวเลือกที่ 1 (ฝั่งซ้าย)
+            ctx2d.fillStyle = leftHoverTicks > 0 ? "rgba(255, 235, 59, 0.92)" : "rgba(0, 240, 255, 0.8)";
+            ctx2d.beginPath(); ctx2d.roundRect(leftTargetBox.x, leftTargetBox.y, leftTargetBox.w, leftTargetBox.h, 16); ctx2d.fill();
+            ctx2d.lineWidth = 4; ctx2d.strokeStyle = "#fff"; ctx2d.stroke();
+            ctx2d.fillStyle = leftHoverTicks > 0 ? "#000" : "#fff"; ctx2d.font = "bold 55px Segoe UI, Prompt"; ctx2d.textAlign = "center";
+            ctx2d.fillText(quizSlots[0], leftTargetBox.x + leftTargetBox.w/2, leftTargetBox.y + 92);
+
+            // วาดกล่องตัวเลือกที่ 2 (ฝั่งขวา)
+            ctx2d.fillStyle = rightHoverTicks > 0 ? "rgba(255, 235, 59, 0.92)" : "rgba(211, 0, 255, 0.8)";
+            ctx2d.beginPath(); ctx2d.roundRect(rightTargetBox.x, rightTargetBox.y, rightTargetBox.w, rightTargetBox.h, 16); ctx2d.fill();
+            ctx2d.stroke();
+            ctx2d.fillStyle = rightHoverTicks > 0 ? "#000" : "#fff";
+            ctx2d.fillText(quizSlots[1], rightTargetBox.x + rightTargetBox.w/2, rightTargetBox.y + 92);
+
+            // ลอจิกการตรวจจับฝ่ามือด้วยโมเดล AI ของ MediaPipe
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                // Landmark 9 คือแกนโคนนิ้วกลาง (แทนค่าจุดศูนย์กลางของฝ่ามือได้แม่นยำที่สุด)
+                let handX = (1 - landmarks[9].x) * canvasNode.width;
+                let handY = landmarks[9].y * canvasNode.height;
+
+                // วาดตัวชี้พิกัดมือสไตล์นีออนไซเบอร์ (Laser Pointer UI)
+                ctx2d.strokeStyle = "#00FF88"; ctx2d.lineWidth = 4;
+                ctx2d.beginPath(); ctx2d.arc(handX, handY, 24, 0, 2 * Math.PI); ctx2d.stroke();
+                ctx2d.fillStyle = "#00FF88"; ctx2d.beginPath(); ctx2d.arc(handX, handY, 6, 0, 2 * Math.PI); ctx2d.fill();
+
+                // การตรวจเช็คพื้นที่การค้างฝ่ามือเพื่อป้องกันข้อผิดพลาดการลั่น (Anti-Midas Touch Verification)
+                if (verifyOverlap(handX, handY, leftTargetBox)) {
+                    leftHoverTicks++; rightHoverTicks = 0;
+                    renderRadialTimer(handX, handY, leftHoverTicks);
+                    if (leftHoverTicks >= lockTriggerWindow) executeDecision(quizSlots[0], handX, handY);
+                } else if (verifyOverlap(handX, handY, rightTargetBox)) {
+                    rightHoverTicks++; leftHoverTicks = 0;
+                    renderRadialTimer(handX, handY, rightHoverTicks);
+                    if (rightHoverTicks >= lockTriggerWindow) executeDecision(quizSlots[1], handX, handY);
+                } else {
+                    leftHoverTicks = 0; rightHoverTicks = 0;
+                }
+            } else {
+                leftHoverTicks = 0; rightHoverTicks = 0;
+            }
+        }
+
+        function renderRadialTimer(x, y, ticks) {
+            let percentage = ticks / lockTriggerWindow;
+            ctx2d.strokeStyle = "#FFEA00"; ctx2d.lineWidth = 6; ctx2d.beginPath();
+            ctx2d.arc(x, y, 34, -Math.PI / 2, (-Math.PI / 2) + (2 * Math.PI * percentage)); ctx2d.stroke();
+        }
+
+        // อินสแตนซ์โมเดลตรวจจับมือขั้นสูง
+        const mediapipeHands = new Hands({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}` });
+        mediapipeHands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.68, minTrackingConfidence: 0.68 });
+        mediapipeHands.onResults(processVideoFrame);
+
+        // บูตเครื่องสตาร์ทกล้องและเรียกใช้สัญญานเวลาคอร์แอป
+        function bootstrapSystem(targetMode) {
+            if (audioContext.state === 'suspended') audioContext.resume();
+            difficultyMode = targetMode;
+            document.querySelectorAll('.btn-rack .ctrl-btn').forEach(b => b.style.display = 'none');
+            spinner.style.display = 'block';
+
+            sessionScore = 0; clockSeconds = allowedDuration;
+
+            if (aiCoreReady) {
+                engageGameLoop();
+            } else {
+                cameraObj = new Camera(videoNode, {
+                    onFrame: async () => { await mediapipeHands.send({ image: videoNode }); },
+                    width: 1280, height: 720
+                });
+                cameraObj.start()
+                    .then(() => { aiCoreReady = true; engageGameLoop(); })
+                    .catch(err => {
+                        alert("พบปัญหาข้อผิดพลาด: ระบบตรวจไม่พบกล้องเชื่อมต่ออยู่ หรือไม่ได้รับสิทธิ์เข้าถึงกล้อง");
+                        shutdownToMenu();
+                    });
+            }
+        }
+
+        function engageGameLoop() {
+            runtimeState = 'PLAYING';
+            panelMain.style.display = 'none';
+            computeNewQuestion();
+            
+            clearInterval(clockTimerId);
+            if (allowedDuration > 0) { // ทำงานระบบเวลาเมื่อไม่ใช่โหมดอนันต์
+                clockTimerId = setInterval(() => {
+                    if(runtimeState === 'PLAYING') {
+                        clockSeconds--;
+                        if (clockSeconds <= 5 && clockSeconds > 0) audioFX.pingTick(); // เสียงแจ้งเตือนนับถอยหลังท้ายเกม
+                        if(clockSeconds <= 0) triggerGameOver();
+                    }
+                }, 1000);
+            }
+        }
+
+        // ระบบบันทึกสรุปผลคะแนนและจัดการตาราง Leaderboard ถาวร
+        function triggerGameOver() {
+            runtimeState = 'GAMEOVER';
+            clearInterval(clockTimerId);
+            audioFX.pingEnd();
+
+            let localVault = JSON.parse(localStorage.getItem('ar_mega_math_vault')) || { easy: 0, medium: 0, hard: 0 };
+            let recordBroken = false;
+            if (sessionScore > localVault[difficultyMode]) {
+                localVault[difficultyMode] = sessionScore;
+                localStorage.setItem('ar_mega_math_vault', JSON.stringify(localVault));
+                recordBroken = true;
+            }
+
+            let textTH = difficultyMode === 'easy' ? 'ระดับง่าย (ป.1-ป.2)' : difficultyMode === 'medium' ? 'ระดับกลาง (ป.3-ป.4)' : 'ระดับท้าทาย (ป.5-ป.6)';
+            document.getElementById('summary-mode').innerText = `ห้องเรียนทดสอบ: ${textTH}`;
+            document.getElementById('summary-score').innerText = sessionScore;
+            document.getElementById('badge-new-record').style.display = recordBroken ? 'block' : 'none';
+
+            panelOver.style.display = 'flex';
+        }
+
+        function shutdownToMenu() {
+            panelOver.style.display = 'none';
+            panelMain.style.display = 'flex';
+            document.querySelectorAll('.btn-rack .ctrl-btn').forEach(b => b.style.display = 'inline-block');
+            spinner.style.display = 'none';
+            runtimeState = 'MENU';
+            refreshLeaderboard();
+        }
+    </script>
+</body>
+</html>
